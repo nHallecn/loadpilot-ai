@@ -28,6 +28,12 @@ Browser / Next.js dashboard
 
 Details: [LOCAL_APP_TESTING.md](LOCAL_APP_TESTING.md).
 
+## Capacity Discovery v1 extension
+
+The same `ApplicationTestService` owns both single local GET tests and a three-stage local capacity investigation. One explicit operator click authorizes the fixed 3, 6, 10 starts/s sequence, with up to 10 seconds and 4 workers per stage (190 maximum request starts across all stages). A shared abort controller holds exclusive ownership across stage boundaries, so no additional local or synthetic experiment can interleave. The backend evaluates each stage against validated p95/error thresholds and adequate sample counts, stopping early on fail, insufficient evidence or cancellation. Progress is available through an authenticated read-only status route; the authenticated run route returns an unsigned evidence report when complete. The private Next.js gateway only permits fixed operations, never dynamic URLs. Meta does not execute a test, and this feature does not itself call a model.
+
+The capacity claim is limited to **highest passing tested request-start rate on this one local endpoint**, not production scale, exact breaking point, concurrency of real users or a causal diagnosis. Full detail: [CAPACITY_DISCOVERY.md](CAPACITY_DISCOVERY.md).
+
 ## Enforced boundaries
 
 | Boundary | Implemented behavior |
