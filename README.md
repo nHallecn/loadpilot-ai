@@ -61,6 +61,12 @@ docs/
 HACKATHON_CONTRIBUTIONS.md  Evidence log and third-party disclosure
 ```
 
+## Capacity Discovery v1 — measured local request-rate ceiling
+
+The dashboard now includes an **explicitly authorized, deterministic Capacity Discovery** workflow against the same fixed, owner-consented `127.0.0.1` GET target. It runs up to three stages (3, 6, 10 request starts/s; 10 seconds each, 4 workers), halts on failure or insufficient evidence, supports cancellation and reports only the **highest passing tested stage** against configurable p95/error thresholds. At most 190 request starts are scheduled. Results are exportable as an unsigned JSON snapshot with recorded metrics and limitations. **No model calls occur automatically.** It cannot measure an exact breaking point, public production capacity or number of real users.
+
+[Capacity Discovery instructions and limits](docs/CAPACITY_DISCOVERY.md)
+
 ## Test a real application over HTTP
 
 **New:** LoadPilot can test a real owner-controlled API over localhost HTTP, not only its in-process synthetic demo. Configure one exact **GET** endpoint in the backend's private environment, provide explicit ownership consent, and measure two genuine HTTP runs before and after a software change. The dashboard exposes actual p95, throughput, error rate, a matched comparison, **Download HTTP evidence JSON**, and optional evidence-checked Meta analysis. The local HTTP export is an unsigned snapshot; the separate in-process repeat-trial export has a SHA-256 checksum, not a signature. No user-supplied Internet URLs, custom headers or POST traffic are accepted. See [Local App Testing](docs/LOCAL_APP_TESTING.md).
