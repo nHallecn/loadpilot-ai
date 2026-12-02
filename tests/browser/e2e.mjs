@@ -187,7 +187,7 @@ async function flow() {
   await button(/Authorize & run capacity discovery/).click();
   await checkVisible(page.locator('.capacity-conclusion'), 'Bounded capacity report rendered', 65000);
   assert.equal(await page.locator('.capacity-stage').count(), 3);
-  assert.match(await page.locator('.capacity-conclusion').innerText(), /Highest passing tested stage: 10 req\\/s/);
+  assert.match(await page.locator('.capacity-conclusion').innerText(), /Highest passing tested stage: 10 req\/s/);
   const capacityDownloadEvent = page.waitForEvent('download');
   await button(/Download capacity evidence JSON/).click();
   const capacityDownload = await capacityDownloadEvent;
