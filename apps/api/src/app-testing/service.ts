@@ -101,7 +101,7 @@ export class ApplicationTestService {
     const record: ApplicationRun = {
       id: randomUUID(),
       targetId: 'my-local-api',
-      targetName: this.config.displayName,
+      targetName: this.config!.displayName,
       recordedAt: new Date().toISOString(),
       status: result.cancelled ? 'cancelled' : 'completed',
       executionMode: 'authorized_loopback_http_get',
