@@ -23,6 +23,8 @@ const operations = {
   appCompare: { method: 'POST', path: '/applications/compare' },
   appDiagnose: { method: 'POST', path: '/ai/app-diagnose' },
   appCancel: { method: 'DELETE', path: '/applications/active' },
+  capacityRun: { method: 'POST', path: '/applications/capacity/run' },
+  capacityStatus: { method: 'GET', path: '/applications/capacity/status' },
 
 } as const;
 
