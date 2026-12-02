@@ -7,6 +7,7 @@ import {
   type Comparison, type DashboardAction, type ExperimentRun, type Finding, type TestPlan,
   type TrialPair, type TrialReport, type ControlledReport, type HypothesisSession, type HypothesisReview,
   type LocalAppStatus, type LocalAppRun, type LocalAppComparison, type LocalAppFinding,
+  type CapacityProgress, type CapacityReport,
 } from '../lib/contracts';
 
 type Busy = 'connecting' | 'planning' | 'running-slow' | 'running-optimized' | 'comparing' | 'diagnosing' | 'confirming' | 'isolating' | 'hypothesizing' | 'retesting' | 'reassessing' | null;
@@ -165,12 +166,157 @@ function SystemJourney({
  * A separate, real-HTTP product flow. Backend operator must opt in to a
  * loopback GET endpoint; neither the user nor Meta selects target URLs.
  */
+
+function CapacityDiscoveryPanel({ connected, accessKey, enabled, occupied, onRunningChange }: {
+  connected: boolean;
+  accessKey: string;
+  enabled: boolean;
+  occupied: boolean;
+  onRunningChange: (active: boolean) => void;
+}) {
+  const [p95Ms, setP95Ms] = useState(500);
+  const [errorRatePercent, setErrorRatePercent] = useState(1);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<CapacityProgress | null>(null);
+  const [report, setReport] = useState<CapacityReport | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (!running || !connected) return;
+    let alive = true;
+    const poll = () => {
+      void gateway<CapacityProgress>(accessKey, 'capacityStatus')
+        .then(data => { if (alive) setProgress(data); })
+        .catch(() => { /* the POST result remains authoritative */ });
+    };
+    poll();
+    const timer = setInterval(poll, 900);
+    return () => { alive = false; clearInterval(timer); };
+  }, [accessKey, connected, running]);
+
+  const valid = Number.isFinite(p95Ms) && p95Ms >= 1 && p95Ms <= 5000 &&
+    Number.isFinite(errorRatePercent) && errorRatePercent >= 0.01 && errorRatePercent <= 100;
+
+  async function start() {
+    if (!connected || !enabled || occupied || running || !valid) return;
+    setError(''); setNotice(''); setReport(null); setProgress(null);
+    setRunning(true);
+    onRunningChange(true);
+    try {
+      const result = await gateway<CapacityReport>(accessKey, 'capacityRun', {
+        targetId: 'my-local-api',
+        authorization: 'I_AUTHORIZE_LOCAL_CAPACITY_TEST',
+        thresholds: { p95Ms, errorRatePercent },
+      });
+      setReport(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Capacity investigation failed');
+    } finally {
+      setRunning(false);
+      onRunningChange(false);
+    }
+  }
+
+  async function cancel() {
+    try {
+      await gateway(accessKey, 'appCancel');
+      setNotice('Cancellation requested. Awaiting the final bounded report.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to cancel');
+    }
+  }
+
+  function exportEvidence() {
+    if (!report) return;
+    const content = JSON.stringify(report, null, 2) + '\n';
+    const blob = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = blob;
+    link.download = 'loadpilot-capacity-' + report.startedAt.replaceAll(':', '-') + '.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(blob), 1000);
+  }
+
+  const stages = report?.stages ?? progress?.completedStages ?? [];
+  return (
+    <div className="capacity-panel" aria-label="Capacity Discovery">
+      <div className="capacity-heading">
+        <div>
+          <span className="overline"><SymbolIcon kind="chart"/> BOUNDED CAPACITY INVESTIGATION</span>
+          <h3>Capacity Discovery</h3>
+          <p>Find the highest passing <em>tested</em> request-start rate for your approved local API. Not an exact breaking point or a count of real users.</p>
+        </div>
+        <span className="capacity-limit">3 → 6 → 10 req/s</span>
+      </div>
+      <div className="capacity-controls">
+        <label>Maximum p95 latency (ms)
+          <input aria-label="Capacity p95 threshold" type="number" min="1" max="5000" step="1"
+            value={p95Ms} disabled={running} onChange={e=>setP95Ms(Number(e.target.value))}/>
+        </label>
+        <label>Maximum error rate (%)
+          <input aria-label="Capacity error threshold" type="number" min="0.01" max="100" step="0.1"
+            value={errorRatePercent} disabled={running} onChange={e=>setErrorRatePercent(Number(e.target.value))}/>
+        </label>
+      </div>
+      <p className="muted-note">One explicit authorization runs up to three 10-second stages, with four workers and at most 190 total starts. Testing stops on failure, insufficient evidence or cancellation. Passing means measured p95 and error rate are strictly below both thresholds.</p>
+      <div className="capacity-actions">
+        <button type="button" className="button primary" onClick={()=>void start()}
+          disabled={!enabled || !connected || occupied || running || !valid}>
+          {running ? <span className="spinner"/> : <SymbolIcon kind="play"/>}
+          {running ? 'Discovering capacity…' : 'Authorize & run capacity discovery'}
+        </button>
+        {running && <button type="button" className="cancel-button" onClick={()=>void cancel()}>Cancel active investigation</button>}
+      </div>
+      {running && <p role="status" className="capacity-running">
+        <span className="spinner"/>
+        {progress?.currentRps ? `Running stage at ${progress.currentRps} request starts/s…` : 'Preparing authorized stage…'}
+      </p>}
+      {notice && <p role="status" className="muted-note">{notice}</p>}
+      {error && <p role="alert" className="alert">{error}</p>}
+      {stages.length > 0 && (
+        <div className="capacity-stage-list" aria-label="Measured capacity stages">
+          {stages.map(stage=>(
+            <div className="capacity-stage" key={stage.stageNumber}>
+              <div className="capacity-stage-title">
+                <strong>{stage.requestedRps} req/s</strong>
+                <span className={'capacity-verdict capacity-' + stage.verdict}>{stage.verdict.replaceAll('_', ' ')}</span>
+              </div>
+              <div className="capacity-stage-metrics">
+                <span>{stage.run.metrics.requestCount} requests</span>
+                <span>p50 {formatNumber(stage.run.metrics.latencyMs.p50)} ms</span>
+                <span>p95 {formatNumber(stage.run.metrics.latencyMs.p95)} ms</span>
+                <span>p99 {formatNumber(stage.run.metrics.latencyMs.p99)} ms</span>
+                <span>{formatNumber(stage.run.metrics.observedRps)} observed req/s</span>
+                <span>{formatNumber(stage.run.metrics.errorRatePercent)}% errors</span>
+              </div>
+              <small>{stage.reason}</small>
+            </div>
+          ))}
+        </div>
+      )}
+      {report && <div className="capacity-conclusion" role="status">
+        <strong>{report.highestPassingRps === null ? 'No passing tested stage' : `Highest passing tested stage: ${report.highestPassingRps} req/s`}</strong>
+        <p>{report.conclusion}</p>
+        <p className="muted-note">{report.totalRequestStarts} total measured request starts. {report.limitations[0]} {report.limitations[3]}</p>
+        <button type="button" className="button outline-button" onClick={exportEvidence}>
+          <SymbolIcon kind="chart"/> Download capacity evidence JSON
+        </button>
+        <small>Recorded actual metrics, stage decisions, thresholds and limitations. Unsigned snapshot; export before restarting the backend. No Meta call was made.</small>
+      </div>}
+    </div>
+  );
+}
+
 function LocalApplicationPanel({ connected, accessKey, aiConfigured }: {
   connected: boolean; accessKey: string; aiConfigured: boolean;
 }) {
   const [target, setTarget] = useState<LocalAppStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
+  const [capacityRunning, setCapacityRunning] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [rps, setRps] = useState(3);
   const [workers, setWorkers] = useState(2);
@@ -194,7 +340,7 @@ function LocalApplicationPanel({ connected, accessKey, aiConfigured }: {
   }, [connected, accessKey]);
 
   function changeSettings(key: 'rate' | 'workers' | 'seconds', value: number) {
-    if (running || analyzing) return;
+    if (running || analyzing || capacityRunning) return;
     if (key === 'rate') setRps(value);
     if (key === 'workers') setWorkers(value);
     if (key === 'seconds') setSeconds(value);
@@ -202,7 +348,7 @@ function LocalApplicationPanel({ connected, accessKey, aiConfigured }: {
   }
 
   async function runLocalApp() {
-    if (!connected || !target?.configured || running) return;
+    if (!connected || !target?.configured || running || capacityRunning) return;
     setRunning(true); setError(''); setFinding(null);
     try {
       const result = await gateway<LocalAppRun>(accessKey, 'appRun', {
@@ -307,21 +453,23 @@ function LocalApplicationPanel({ connected, accessKey, aiConfigured }: {
           </div>
         </div>
       )}
+      <CapacityDiscoveryPanel connected={connected} accessKey={accessKey}
+        enabled={Boolean(ready)} occupied={running || analyzing} onRunningChange={setCapacityRunning}/>
       <div className="app-settings">
         <label>Request rate
           <span>{rps} req/s</span>
           <input aria-label="Local API request rate" type="range" min={1} max={10} value={rps}
-            onChange={e=>changeSettings('rate',Number(e.target.value))} disabled={running || analyzing}/>
+            onChange={e=>changeSettings('rate',Number(e.target.value))} disabled={running || analyzing || capacityRunning}/>
         </label>
         <label>Parallel workers
           <span>{workers}</span>
           <input aria-label="Local API concurrency" type="range" min={1} max={4} value={workers}
-            onChange={e=>changeSettings('workers',Number(e.target.value))} disabled={running || analyzing}/>
+            onChange={e=>changeSettings('workers',Number(e.target.value))} disabled={running || analyzing || capacityRunning}/>
         </label>
         <label>Duration
           <span>{seconds} sec</span>
           <input aria-label="Local API duration" type="range" min={5} max={10} value={seconds}
-            onChange={e=>changeSettings('seconds',Number(e.target.value))} disabled={running || analyzing}/>
+            onChange={e=>changeSettings('seconds',Number(e.target.value))} disabled={running || analyzing || capacityRunning}/>
         </label>
       </div>
 
@@ -338,7 +486,7 @@ function LocalApplicationPanel({ connected, accessKey, aiConfigured }: {
               : 'Both measured HTTP runs used the same test parameters. Changes are descriptive, not a proven cause.'}</p>
         </div>
         {second ? (
-          <button type="button" className="button outline-button" onClick={()=>{setFirst(null);setSecond(null);setComparison(null);setFinding(null);}} disabled={running || analyzing}>
+          <button type="button" className="button outline-button" onClick={()=>{setFirst(null);setSecond(null);setComparison(null);setFinding(null);}} disabled={running || analyzing || capacityRunning}>
             Start new baseline
           </button>
         ) : (
