@@ -12,7 +12,7 @@ export const capacityRequestSchema = z.object({
   authorization: z.literal('I_AUTHORIZE_LOCAL_CAPACITY_TEST'),
   thresholds: z.object({
     p95Ms: z.number().finite().min(1).max(5000),
-    errorRatePercent: z.number().finite().min(0).max(100),
+    errorRatePercent: z.number().finite().min(0.01).max(100),
   }).strict(),
 }).strict();
 
