@@ -180,6 +180,27 @@ async function flow() {
   assert.ok(!JSON.stringify(httpReport).includes(uiSecret));
   console.log('PASS Owner-authorized real HTTP tests, verified AI fixture and unsigned JSON evidence export');
 
+  // The capacity feature tests the same fixed, owner-authorized loopback GET target.
+  // No AI or remote calls are made. The series is explicitly approved by the operator.
+  await page.getByLabel('Capacity p95 threshold').fill('5000');
+  await page.getByLabel('Capacity error threshold').fill('100');
+  await button(/Authorize & run capacity discovery/).click();
+  await checkVisible(page.locator('.capacity-conclusion'), 'Bounded capacity report rendered', 65000);
+  assert.equal(await page.locator('.capacity-stage').count(), 3);
+  assert.match(await page.locator('.capacity-conclusion').innerText(), /Highest passing tested stage: 10 req\/s/);
+  const capacityDownloadEvent = page.waitForEvent('download');
+  await button(/Download capacity evidence JSON/).click();
+  const capacityDownload = await capacityDownloadEvent;
+  const capacityReport = JSON.parse(await readFile(await capacityDownload.path(), 'utf8'));
+  assert.equal(capacityReport.schemaVersion, 'loadpilot.local-capacity.v1');
+  assert.deepEqual(capacityReport.stages.map(stage => stage.requestedRps), [3, 6, 10]);
+  assert.ok(capacityReport.totalRequestStarts <= 190);
+  assert.ok(capacityReport.stages.every(stage => stage.verdict === 'pass'));
+  assert.equal(capacityReport.highestPassingRps, 10);
+  assert.ok(!JSON.stringify(capacityReport).includes(apiSecret));
+  assert.ok(!JSON.stringify(capacityReport).includes(uiSecret));
+  console.log('PASS Fixed target capacity stages, UI progress, thresholds and actual evidence export');
+
   // Live frontend -> Next gateway -> mock Meta planning adapter.
   await button(/Generate plan with Muse Spark/).click();
   await checkVisible(page.getByText('MUSE SPARK PROPOSAL'), 'Validated AI plan displayed');

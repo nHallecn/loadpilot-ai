@@ -16,6 +16,7 @@ import type { TestPlan } from './ai/schemas.js';
 import { ApplicationTestService } from './app-testing/service.js';
 import { validateLocalTarget, appRunRequestSchema, appCompareRequestSchema } from './app-testing/contracts.js';
 import { analysisRequestSchema, prepareAppEvidence, verifyAppFinding, createMetaAppInvestigator, type AppInvestigator } from './app-testing/analysis.js';
+import { capacityRequestSchema } from './app-testing/capacity.js';
 
 type AppOptions = {
   planner?: Planner;
@@ -426,6 +427,36 @@ export function buildApp(options: AppOptions = {}) {
     } catch {
       request.log.error({ type: 'app_test_error' }, 'Local app run failed');
       return reply.code(500).send({ error: 'Application run failed' });
+    }
+  });
+
+  app.get('/applications/capacity/status', async (request, reply) => {
+    if (!demoToken) return reply.code(503).send({ error: 'Backend not configured' });
+    if (!validBearer(request.headers.authorization, demoToken)) {
+      return reply.code(401).send({ error: 'Unauthorized' });
+    }
+    return reply.send(applicationService.capacityStatus());
+  });
+
+  app.post('/applications/capacity/run', async (request, reply) => {
+    if (!demoToken) return reply.code(503).send({ error: 'Backend not configured' });
+    if (!validBearer(request.headers.authorization, demoToken)) {
+      return reply.code(401).send({ error: 'Unauthorized' });
+    }
+    if (!applicationService.enabled) {
+      return reply.code(503).send({ error: 'No owner-authorized local API is configured' });
+    }
+    const parsed = capacityRequestSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid explicit capacity authorization or thresholds' });
+    if (applicationService.active || experiments.active) {
+      return reply.code(409).send({ error: 'Another load experiment is active' });
+    }
+    try {
+      const report = await applicationService.discoverCapacity(parsed.data);
+      return report ? reply.send(report) : reply.code(409).send({ error: 'Another load experiment is active' });
+    } catch {
+      request.log.error({ type: 'capacity_error' }, 'Local capacity discovery failed');
+      return reply.code(500).send({ error: 'Capacity discovery failed' });
     }
   });
 

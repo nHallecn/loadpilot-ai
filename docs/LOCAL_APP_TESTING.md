@@ -105,6 +105,10 @@ All routes use `Authorization: Bearer <LOADPILOT_DEMO_TOKEN>` on private port 40
 
 A p95 improvement after restarting the Shop API in cached mode is a **measured association under a manually controlled change**, not a randomized causal result. A single before/after pair can be affected by CPU contention, startup warming, timing and other factors. Muse may suggest further investigation, but it cannot inspect code or automatically attribute the improvement to a specific line or query.
 
-### What is still missing
+### Capacity Discovery v1
+
+After configuring the same owner-controlled local GET endpoint, the dashboard also offers **Authorize & run capacity discovery**. This is a separate explicit consent action that runs fixed bounded stages at 3, 6, and 10 request starts per second, stopping on failed/insufficient evidence and supporting cancellation. It reports the highest passing *tested* stage and exports measured JSON. It does not change the restrictions described above and does not make Meta requests by default. See [Capacity Discovery](CAPACITY_DISCOVERY.md) for thresholds, safe bounds and interpretation.
+
+## What is still missing
 
 The next production-oriented stage would allow **verified remote staging application targets**, using domain ownership proof, destination allowlists, DNS/IP pinning, strong SSRF controls, cancellation, explicit resource budgets, audit logs and organization-level quotas. None of that is claimed to be implemented here. Do not deploy the local-only tester as a general public load-testing service.

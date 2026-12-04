@@ -207,8 +207,46 @@ export type LocalAppFinding = {
   cached: boolean;
 };
 
+export type CapacityVerdict = 'pass' | 'fail' | 'cancelled' | 'insufficient_evidence';
+
+export type CapacityStage = {
+  stageNumber: number;
+  requestedRps: number;
+  durationSeconds: 10;
+  workers: 4;
+  maximumStarts: number;
+  startedAt: string;
+  completedAt: string;
+  verdict: CapacityVerdict;
+  reason: string;
+  run: LocalAppRun;
+};
+
+export type CapacityReport = {
+  schemaVersion: 'loadpilot.local-capacity.v1';
+  executionMode: 'authorized_loopback_http_get';
+  target: { name: string; method: 'GET'; path: string };
+  startedAt: string;
+  completedAt: string;
+  status: 'completed' | 'cancelled';
+  thresholds: { p95Ms: number; errorRatePercent: number };
+  limits: { stageRates: number[]; durationSecondsPerStage: number; workers: number; maximumTotalStarts: number };
+  stages: CapacityStage[];
+  totalRequestStarts: number;
+  highestPassingRps: number | null;
+  conclusion: string;
+  limitations: string[];
+};
+
+export type CapacityProgress = {
+  active: boolean;
+  currentRps: number | null;
+  completedStages: CapacityStage[];
+  report: CapacityReport | null;
+};
+
 export type DashboardAction =
-  | 'appStatus' | 'appRun' | 'appHistory' | 'appCompare' | 'appDiagnose' | 'appCancel'
+  | 'appStatus' | 'appRun' | 'appHistory' | 'appCompare' | 'appDiagnose' | 'appCancel' | 'capacityRun' | 'capacityStatus'
   | 'health' | 'status' | 'plan' | 'run' | 'history' | 'compare' | 'diagnose' | 'cancel' | 'adjudicate' | 'controlled' | 'hypothesize' | 'reassess';
 
 export const defaultPlan: TestPlan = {
